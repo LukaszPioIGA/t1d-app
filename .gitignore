@@ -1,0 +1,38 @@
+# Baza danych SQLite
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Zmienne środowiskowe / sekrety
+.env
+.env.*
+!.env.example
+
+# Klucze i certyfikaty
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+secrets/
+
+# Logi
+*.log
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Edytory / system
+.vscode/
+.idea/
+.DS_Store
