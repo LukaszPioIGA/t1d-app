@@ -27,6 +27,8 @@ Każdy endpoint poza `/health` wymaga nagłówka `X-API-Key`. Czas (`taken_at`) 
 | `/insulin` | `taken_at`, `units` (j., do 100), `kind` (`bolus`/`basal`), `name` (opcjonalnie) |
 | `/meals` | `taken_at`, `description`, `carbs_g` (0-500) |
 
+Błędne dane dają 422 i nic nie zapisują. Liczby muszą być liczbami JSON (nie tekstem ani `true`/`false`), `mg_dl` całkowitą. `taken_at` nie może wyprzedzać czasu serwera o więcej niż 5 minut. Nieznane pola są odrzucane. Odpowiedź 422 nie powtarza przesłanych wartości.
+
 `GET` zwraca najnowsze wpisy (`?limit=`, domyślnie 100, maks. 1000). Edycji i usuwania jeszcze nie ma.
 
 ## Uruchomienie
