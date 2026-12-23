@@ -36,3 +36,7 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+
+# Dane lokalne
+data/*
+!data/.gitkeep
