@@ -1,12 +1,14 @@
 """All values here are synthetic."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 KEY = {"X-API-Key": "test-key"}
-T = "2030-01-01T12:00:00+01:00"
+T = "2020-01-01T12:00:00+01:00"
 VALID = {
     "/glucose": {"taken_at": T, "mg_dl": 120},
     "/insulin": {"taken_at": T, "units": 4.5, "kind": "bolus"},
@@ -26,12 +28,12 @@ def client(tmp_path, monkeypatch):
 def test_save_and_list(client, path):
     created = client.post(path, json=VALID[path], headers=KEY)
     assert created.status_code == 201
-    assert created.json()["taken_at"] == "2030-01-01T11:00:00+00:00"
+    assert created.json()["taken_at"] == "2020-01-01T11:00:00+00:00"
     assert client.get(path, headers=KEY).json() == [created.json()]
 
 
 def test_list_is_newest_first_across_time_zones(client):
-    for taken_at, value in [("2030-01-01T12:00:00+01:00", 100), ("2030-01-01T11:30:00+00:00", 200)]:
+    for taken_at, value in [("2020-01-01T12:00:00+01:00", 100), ("2020-01-01T11:30:00+00:00", 200)]:
         client.post("/glucose", json={"taken_at": taken_at, "mg_dl": value}, headers=KEY)
     rows = client.get("/glucose?limit=1", headers=KEY).json()
     assert [r["mg_dl"] for r in rows] == [200]
@@ -40,7 +42,17 @@ def test_list_is_newest_first_across_time_zones(client):
 @pytest.mark.parametrize(
     "path, change",
     [
-        ("/glucose", {"taken_at": "2030-01-01T12:00:00"}),
+        ("/glucose", {"taken_at": "2020-01-01T12:00:00"}),
+        ("/glucose", {"taken_at": "0001-01-01T00:00:00+01:00"}),
+        ("/glucose", {"taken_at": "9999-12-31T23:59:59-01:00"}),
+        ("/glucose", {"mg_dl": 1001}),
+        ("/glucose", {"mg_dl": "120"}),
+        ("/insulin", {"units": True}),
+        ("/insulin", {"units": "4.5"}),
+        ("/insulin", {"name": "x" * 101}),
+        ("/meals", {"carbs_g": True}),
+        ("/meals", {"carbs_g": 501}),
+        ("/meals", {"description": "x" * 501}),
         ("/glucose", {"mg_dl": 5}),
         ("/insulin", {"units": 0}),
         ("/insulin", {"units": 101}),
@@ -53,6 +65,44 @@ def test_list_is_newest_first_across_time_zones(client):
 def test_invalid_input_is_not_saved(client, path, change):
     assert client.post(path, json=VALID[path] | change, headers=KEY).status_code == 422
     assert client.get(path, headers=KEY).json() == []
+
+
+@pytest.mark.parametrize(
+    "path, field", [(p, f) for p, body in VALID.items() for f in body]
+)
+def test_required_fields(client, path, field):
+    body = {k: v for k, v in VALID[path].items() if k != field}
+    assert client.post(path, json=body, headers=KEY).status_code == 422
+    assert client.get(path, headers=KEY).json() == []
+
+
+@pytest.mark.parametrize(
+    "path, change",
+    [
+        ("/glucose", {"mg_dl": 10}),
+        ("/glucose", {"mg_dl": 1000}),
+        ("/insulin", {"units": 100}),
+        ("/meals", {"carbs_g": 0}),
+        ("/meals", {"carbs_g": 500}),
+    ],
+)
+def test_boundary_values_are_saved(client, path, change):
+    assert client.post(path, json=VALID[path] | change, headers=KEY).status_code == 201
+
+
+@pytest.mark.parametrize("minutes, status", [(4, 201), (6, 422)])
+def test_future_time_limit(client, minutes, status):
+    taken_at = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+    body = VALID["/glucose"] | {"taken_at": taken_at}
+    assert client.post("/glucose", json=body, headers=KEY).status_code == status
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity"])
+def test_non_finite_number_is_rejected(client, number):
+    body = f'{{"taken_at": "{T}", "units": {number}, "kind": "bolus"}}'
+    headers = KEY | {"Content-Type": "application/json"}
+    assert client.post("/insulin", content=body, headers=headers).status_code == 422
+    assert client.get("/insulin", headers=KEY).json() == []
 
 
 @pytest.mark.parametrize("path", VALID)

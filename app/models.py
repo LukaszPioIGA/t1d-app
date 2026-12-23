@@ -1,10 +1,24 @@
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
+# Allowance for a client clock running ahead of the server.
+CLOCK_SKEW = timedelta(minutes=5)
+
+
+def to_utc(t: datetime) -> datetime:
+    try:
+        t = t.astimezone(timezone.utc)
+    except OverflowError:
+        raise ValueError("time out of range")
+    if t > datetime.now(timezone.utc) + CLOCK_SKEW:
+        raise ValueError("time is in the future")
+    return t
+
+
 # Stored as UTC ISO 8601 text, so that text order equals time order.
-UtcTime = Annotated[AwareDatetime, AfterValidator(lambda t: t.astimezone(timezone.utc))]
+UtcTime = Annotated[AwareDatetime, AfterValidator(to_utc)]
 
 
 class Entry(BaseModel):
@@ -15,15 +29,16 @@ class Entry(BaseModel):
 
 
 class Glucose(Entry):
-    mg_dl: int = Field(ge=10, le=1000)
+    # strict: "120" or true must not silently become a number.
+    mg_dl: int = Field(ge=10, le=1000, strict=True)
 
 
 class Insulin(Entry):
-    units: float = Field(gt=0, le=100)
+    units: float = Field(gt=0, le=100, strict=True)
     kind: Literal["bolus", "basal"]
     name: str | None = Field(default=None, max_length=100)
 
 
 class Meal(Entry):
     description: str = Field(min_length=1, max_length=500)
-    carbs_g: float = Field(ge=0, le=500)
+    carbs_g: float = Field(ge=0, le=500, strict=True)

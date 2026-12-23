@@ -3,7 +3,9 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from app import db
@@ -29,6 +31,13 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="t1d-app", lifespan=lifespan)
 api = APIRouter(dependencies=[Depends(require_key)])
 Limit = Annotated[int, Query(ge=1, le=1000)]
+
+
+# The default handler echoes the input back: NaN then crashes the response with a 500.
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=422)
 
 
 def save(table: str, entry: Entry) -> dict:
