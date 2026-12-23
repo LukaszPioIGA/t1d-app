@@ -40,3 +40,4 @@ venv/
 # Dane lokalne
 data/*
 !data/.gitkeep
+.claude/
