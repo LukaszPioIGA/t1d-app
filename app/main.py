@@ -1,7 +1,8 @@
 import os
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date, datetime, time, timezone
+import re
+from datetime import date, datetime, time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -11,7 +12,7 @@ from fastapi.security import APIKeyHeader
 from pydantic import AfterValidator
 
 from app import db
-from app.models import LOCAL, Entry, Glucose, Insulin, Meal, UtcBound
+from app.models import LOCAL, Entry, Glucose, Insulin, Meal, normalize_utc
 
 api_key_header = APIKeyHeader(name="X-API-Key")
 
@@ -33,16 +34,22 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="t1d-app", lifespan=lifespan)
 api = APIRouter(dependencies=[Depends(require_key)])
 Limit = Annotated[int, Query(ge=1, le=1000)]
-def end_of_day(v: datetime | date | None) -> datetime | None:
-    # A bare date (YYYY-MM-DD) as "to" means the whole UTC day, not midnight.
-    if isinstance(v, date) and not isinstance(v, datetime):
-        return datetime.combine(v, time(23, 59, 59, 999999), tzinfo=timezone.utc)
-    return v
+DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _bound(v: str | None, end: bool) -> datetime | None:
+    # A full time (no zone = Warsaw) or a bare date, which means that whole Warsaw day.
+    if v is None:
+        return None
+    if DATE_ONLY.fullmatch(v):
+        last = time(23, 59, 59, 999999)
+        return normalize_utc(datetime.combine(date.fromisoformat(v), last if end else time.min, tzinfo=LOCAL))
+    return normalize_utc(datetime.fromisoformat(v))
 
 
 # Inclusive bounds on taken_at; "from" and "to" are Python keywords, hence the aliases.
-Start = Annotated[UtcBound | None, Query(alias="from")]
-End = Annotated[UtcBound | date | None, AfterValidator(end_of_day), Query(alias="to")]
+Start = Annotated[str | None, AfterValidator(lambda v: _bound(v, end=False)), Query(alias="from")]
+End = Annotated[str | None, AfterValidator(lambda v: _bound(v, end=True)), Query(alias="to")]
 
 
 # The default handler echoes the input back: NaN then crashes the response with a 500.
@@ -61,7 +68,7 @@ def save(table: str, entry: Entry) -> dict:
     return present(db.insert(table, entry.model_dump() | {"taken_at": entry.taken_at.isoformat()}))
 
 
-def read(table: str, limit: int, start: UtcBound | None, end: UtcBound | None) -> list[dict]:
+def read(table: str, limit: int, start: datetime | None, end: datetime | None) -> list[dict]:
     if start and end and start > end:
         raise HTTPException(422, "from must not be later than to")
     # Same isoformat() as save(), so text comparison matches time comparison.

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 # Allowance for a client clock running ahead of the server.
 CLOCK_SKEW = timedelta(minutes=5)
@@ -32,8 +32,6 @@ def to_utc(t: datetime) -> datetime:
 
 # Stored as UTC ISO 8601 text, so that text order equals time order.
 UtcTime = Annotated[datetime, AfterValidator(to_utc)]
-# Filter bounds may lie in the future, so only the conversion applies.
-UtcBound = Annotated[AwareDatetime, AfterValidator(normalize_utc)]
 
 
 class Entry(BaseModel):

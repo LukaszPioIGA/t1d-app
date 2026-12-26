@@ -207,6 +207,8 @@ def test_range_compares_instants_not_text(client):
     [
         "from=2020-01-01T13:00:00Z&to=2020-01-01T10:00:00Z",  # from after to
         "from=not-a-date",
+        "from=2020-02-30",  # no such day
+        "to=2020-03-29T02:30:00",  # skipped by the DST change in Warsaw
         "from=0001-01-01T00:00:00%2B01:00",  # out of range once converted to UTC
     ],
 )
@@ -224,9 +226,36 @@ def test_range_on_each_list(client):
         assert len(client.get(f"{path}?from=2019-12-31T00:00:00Z", headers=KEY).json()) == 1
 
 
-def test_date_only_to_covers_whole_day(client):
-    _glucose_at(client, "2020-01-05T23:30:00Z", 100)
-    _glucose_at(client, "2020-01-06T00:00:00Z", 200)
+def test_entry_at_2330_polish_time_is_in_end_day(client):
+    _glucose_at(client, "2020-01-05T23:30:00", 100)  # winter, Warsaw time
+    _glucose_at(client, "2020-01-06T00:30:00", 200)
     assert _values(client, "to=2020-01-05") == [100]
-    assert _values(client, "from=2020-01-05T00:00:00Z&to=2020-01-05") == [100]
-    assert _values(client, "to=2020-01-05T23:30:00Z") == [100]
+    assert _values(client, "from=2020-01-05&to=2020-01-05") == [100]
+    assert _values(client, "from=2020-01-06") == [200]
+
+
+def test_0030_polish_time_lands_on_right_day_winter_and_summer(client):
+    _glucose_at(client, "2020-01-06T00:30:00", 100)  # +01:00, i.e. 5 Jan 23:30 UTC
+    _glucose_at(client, "2020-07-06T00:30:00", 200)  # +02:00, i.e. 5 Jul 22:30 UTC
+    assert _values(client, "from=2020-01-06&to=2020-01-06") == [100]
+    assert _values(client, "to=2020-01-05") == []
+    assert _values(client, "from=2020-07-06&to=2020-07-06") == [200]
+    assert _values(client, "from=2020-07-05&to=2020-07-05") == []  # the summer entry is on the 6th
+    assert _values(client, "to=2020-07-05") == [100]
+
+
+def test_dst_switch_day(client):
+    # 2020-03-29: clocks go from 02:00 +01:00 to 03:00 +02:00 in Warsaw.
+    _glucose_at(client, "2020-03-28T23:30:00", 50)  # previous day
+    _glucose_at(client, "2020-03-29T01:30:00", 100)  # +01:00
+    _glucose_at(client, "2020-03-29T03:30:00", 200)  # +02:00
+    _glucose_at(client, "2020-03-30T00:30:00", 300)  # next day
+    assert _values(client, "from=2020-03-29&to=2020-03-29") == [200, 100]
+    assert _values(client, "to=2020-03-28") == [50]
+
+
+def test_naive_range_bounds_are_warsaw_time(client):
+    _glucose_at(client, "2020-01-01T10:00:00+00:00", 100)  # 11:00 Warsaw
+    assert _values(client, "from=2020-01-01T11:00:00") == [100]
+    assert _values(client, "from=2020-01-01T11:00:01") == []
+    assert _values(client, "to=2020-01-01T10:59:59") == []
