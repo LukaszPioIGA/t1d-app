@@ -50,6 +50,8 @@ def test_list_is_newest_first_across_time_zones(client):
         ("/insulin", {"units": True}),
         ("/insulin", {"units": "4.5"}),
         ("/insulin", {"name": "x" * 101}),
+        ("/insulin", {"name": "   "}),
+        ("/insulin", {"name": ""}),
         ("/meals", {"carbs_g": True}),
         ("/meals", {"carbs_g": 501}),
         ("/meals", {"description": "x" * 501}),

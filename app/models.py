@@ -36,7 +36,8 @@ class Glucose(Entry):
 class Insulin(Entry):
     units: float = Field(gt=0, le=100, strict=True)
     kind: Literal["bolus", "basal"]
-    name: str | None = Field(default=None, max_length=100)
+    # min_length applies after whitespace is stripped, so "   " is rejected too.
+    name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class Meal(Entry):
