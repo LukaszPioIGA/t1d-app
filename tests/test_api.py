@@ -32,8 +32,15 @@ def client(tmp_path, monkeypatch):
 def test_save_and_list(client, path):
     created = client.post(path, json=VALID[path], headers=KEY)
     assert created.status_code == 201
-    assert created.json()["taken_at"] == "2020-01-01T11:00:00+00:00"
+    assert created.json()["taken_at"] == "2020-01-01T12:00:00+01:00"
     assert client.get(path, headers=KEY).json() == [created.json()]
+
+
+def test_shown_in_warsaw_time_with_offset(client):
+    _glucose_at(client, "2020-01-01T11:00:00+00:00", 110)  # winter
+    _glucose_at(client, "2020-07-01T10:00:00+00:00", 120)  # summer
+    rows = client.get("/glucose", headers=KEY).json()
+    assert [r["taken_at"] for r in rows] == ["2020-07-01T12:00:00+02:00", "2020-01-01T12:00:00+01:00"]
 
 
 def test_list_is_newest_first_across_time_zones(client):

@@ -11,7 +11,7 @@ from fastapi.security import APIKeyHeader
 from pydantic import AfterValidator
 
 from app import db
-from app.models import Entry, Glucose, Insulin, Meal, UtcBound
+from app.models import LOCAL, Entry, Glucose, Insulin, Meal, UtcBound
 
 api_key_header = APIKeyHeader(name="X-API-Key")
 
@@ -52,8 +52,13 @@ def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse({"detail": errors}, status_code=422)
 
 
+def present(row: dict) -> dict:
+    # Stored as UTC; shown in Warsaw time with its offset.
+    return row | {"taken_at": datetime.fromisoformat(row["taken_at"]).astimezone(LOCAL).isoformat()}
+
+
 def save(table: str, entry: Entry) -> dict:
-    return db.insert(table, entry.model_dump() | {"taken_at": entry.taken_at.isoformat()})
+    return present(db.insert(table, entry.model_dump() | {"taken_at": entry.taken_at.isoformat()}))
 
 
 def read(table: str, limit: int, start: UtcBound | None, end: UtcBound | None) -> list[dict]:
@@ -62,7 +67,7 @@ def read(table: str, limit: int, start: UtcBound | None, end: UtcBound | None) -
     # Same isoformat() as save(), so text comparison matches time comparison.
     lo = start.isoformat() if start else None
     hi = end.isoformat() if end else None
-    return db.latest(table, limit, lo, hi)
+    return [present(r) for r in db.latest(table, limit, lo, hi)]
 
 
 @app.get("/health")
