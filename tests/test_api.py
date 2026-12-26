@@ -1,11 +1,15 @@
 """All values here are synthetic."""
 
+import os
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.models import LOCAL
 
 KEY = {"X-API-Key": "test-key"}
 T = "2020-01-01T12:00:00+01:00"
@@ -42,7 +46,7 @@ def test_list_is_newest_first_across_time_zones(client):
 @pytest.mark.parametrize(
     "path, change",
     [
-        ("/glucose", {"taken_at": "2020-01-01T12:00:00"}),
+        ("/glucose", {"taken_at": "2020-03-29T02:30:00"}),  # skipped by the DST change in Warsaw
         ("/glucose", {"taken_at": "0001-01-01T00:00:00+01:00"}),
         ("/glucose", {"taken_at": "9999-12-31T23:59:59-01:00"}),
         ("/glucose", {"mg_dl": 1001}),
@@ -97,6 +101,29 @@ def test_future_time_limit(client, minutes, status):
     taken_at = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
     body = VALID["/glucose"] | {"taken_at": taken_at}
     assert client.post("/glucose", json=body, headers=KEY).status_code == status
+
+
+@pytest.mark.parametrize("minutes, status", [(4, 201), (6, 422)])
+def test_future_time_limit_for_naive_time(client, minutes, status):
+    # Naive means Warsaw time; the limit must still hold across the zone boundary.
+    taken_at = (datetime.now(LOCAL) + timedelta(minutes=minutes)).replace(tzinfo=None).isoformat()
+    body = VALID["/glucose"] | {"taken_at": taken_at}
+    assert client.post("/glucose", json=body, headers=KEY).status_code == status
+
+
+@pytest.mark.parametrize(
+    "sent, stored",
+    [
+        ("2020-01-01T12:00:00+01:00", "2020-01-01T11:00:00+00:00"),
+        ("2020-01-01T12:00:00", "2020-01-01T11:00:00+00:00"),  # winter: +01:00
+        ("2020-07-01T12:00:00", "2020-07-01T10:00:00+00:00"),  # summer: +02:00
+    ],
+)
+def test_stored_as_utc(client, sent, stored):
+    client.post("/glucose", json={"taken_at": sent, "mg_dl": 120}, headers=KEY)
+    with closing(sqlite3.connect(os.environ["DB_PATH"])) as con:
+        (raw,) = con.execute("SELECT taken_at FROM glucose").fetchone()
+    assert raw == stored
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity"])
@@ -172,8 +199,6 @@ def test_range_compares_instants_not_text(client):
     "query",
     [
         "from=2020-01-01T13:00:00Z&to=2020-01-01T10:00:00Z",  # from after to
-        "from=2020-01-01T11:00:00",  # no timezone
-        "to=2020-01-01T11:00:00",
         "from=not-a-date",
         "from=0001-01-01T00:00:00%2B01:00",  # out of range once converted to UTC
     ],
