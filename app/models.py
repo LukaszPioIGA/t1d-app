@@ -7,11 +7,15 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 CLOCK_SKEW = timedelta(minutes=5)
 
 
-def to_utc(t: datetime) -> datetime:
+def normalize_utc(t: datetime) -> datetime:
     try:
-        t = t.astimezone(timezone.utc)
+        return t.astimezone(timezone.utc)
     except OverflowError:
         raise ValueError("time out of range")
+
+
+def to_utc(t: datetime) -> datetime:
+    t = normalize_utc(t)
     if t > datetime.now(timezone.utc) + CLOCK_SKEW:
         raise ValueError("time is in the future")
     return t
@@ -19,6 +23,8 @@ def to_utc(t: datetime) -> datetime:
 
 # Stored as UTC ISO 8601 text, so that text order equals time order.
 UtcTime = Annotated[AwareDatetime, AfterValidator(to_utc)]
+# Filter bounds may lie in the future, so only the conversion applies.
+UtcBound = Annotated[AwareDatetime, AfterValidator(normalize_utc)]
 
 
 class Entry(BaseModel):
@@ -36,7 +42,8 @@ class Glucose(Entry):
 class Insulin(Entry):
     units: float = Field(gt=0, le=100, strict=True)
     kind: Literal["bolus", "basal"]
-    name: str | None = Field(default=None, max_length=100)
+    # min_length applies after whitespace is stripped, so "   " is rejected too.
+    name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class Meal(Entry):

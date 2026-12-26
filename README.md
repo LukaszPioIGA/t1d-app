@@ -24,12 +24,23 @@ Każdy endpoint poza `/health` wymaga nagłówka `X-API-Key`. Czas (`taken_at`) 
 | Endpoint | Pola `POST` |
 |---|---|
 | `/glucose` | `taken_at`, `mg_dl` (10-1000) |
-| `/insulin` | `taken_at`, `units` (j., do 100), `kind` (`bolus`/`basal`), `name` (opcjonalnie) |
+| `/insulin` | `taken_at`, `units` (j., do 100), `kind` (`bolus`/`basal`), `name` (opcjonalnie, 1-100 znaków po przycięciu spacji; same spacje dają 422) |
 | `/meals` | `taken_at`, `description`, `carbs_g` (0-500) |
 
 Błędne dane dają 422 i nic nie zapisują. Liczby muszą być liczbami JSON (nie tekstem ani `true`/`false`), `mg_dl` całkowitą. `taken_at` nie może wyprzedzać czasu serwera o więcej niż 5 minut. Nieznane pola są odrzucane. Odpowiedź 422 nie powtarza przesłanych wartości.
 
 `GET` zwraca najnowsze wpisy (`?limit=`, domyślnie 100, maks. 1000). Edycji i usuwania jeszcze nie ma.
+
+Filtr zakresu dat (wszystkie trzy listy, `/glucose`, `/insulin`, `/meals`):
+
+- `from` – od (włącznie), `to` – do (włącznie), porównywane po `taken_at` jako chwile w czasie, niezależnie od strefy zapytania,
+- oba wymagają strefy czasowej, np. `2026-01-01T00:00:00Z` lub `2026-01-01T01:00:00+01:00`; bez strefy albo z błędną datą – 422,
+- `from` nie może być późniejsze niż `to` – 422,
+- `limit` działa już po filtrze: zwraca najnowsze pasujące wpisy.
+
+Przykład: `GET /glucose?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z&limit=50`
+
+Dane w testach są syntetyczne; prawdziwych danych zdrowotnych nie wolno dodawać do repozytorium.
 
 ## Uruchomienie
 
