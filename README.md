@@ -35,6 +35,7 @@ Filtr zakresu dat (wszystkie trzy listy, `/glucose`, `/insulin`, `/meals`):
 
 - `from` – od (włącznie), `to` – do (włącznie), porównywane po `taken_at` jako chwile w czasie, niezależnie od strefy zapytania,
 - oba wymagają strefy czasowej, np. `2026-01-01T00:00:00Z` lub `2026-01-01T01:00:00+01:00`; bez strefy albo z błędną datą – 422,
+- `to` może być samą datą (`YYYY-MM-DD`): obejmuje wtedy cały dzień UTC, do 23:59:59.999999; `from` musi mieć godzinę,
 - `from` nie może być późniejsze niż `to` – 422,
 - `limit` działa już po filtrze: zwraca najnowsze pasujące wpisy.
 

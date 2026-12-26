@@ -1,12 +1,14 @@
 import os
 import secrets
 from contextlib import asynccontextmanager
+from datetime import date, datetime, time, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
+from pydantic import AfterValidator
 
 from app import db
 from app.models import Entry, Glucose, Insulin, Meal, UtcBound
@@ -31,9 +33,16 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="t1d-app", lifespan=lifespan)
 api = APIRouter(dependencies=[Depends(require_key)])
 Limit = Annotated[int, Query(ge=1, le=1000)]
+def end_of_day(v: datetime | date | None) -> datetime | None:
+    # A bare date (YYYY-MM-DD) as "to" means the whole UTC day, not midnight.
+    if isinstance(v, date) and not isinstance(v, datetime):
+        return datetime.combine(v, time(23, 59, 59, 999999), tzinfo=timezone.utc)
+    return v
+
+
 # Inclusive bounds on taken_at; "from" and "to" are Python keywords, hence the aliases.
 Start = Annotated[UtcBound | None, Query(alias="from")]
-End = Annotated[UtcBound | None, Query(alias="to")]
+End = Annotated[UtcBound | date | None, AfterValidator(end_of_day), Query(alias="to")]
 
 
 # The default handler echoes the input back: NaN then crashes the response with a 500.

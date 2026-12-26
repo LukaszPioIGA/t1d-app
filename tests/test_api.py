@@ -190,3 +190,11 @@ def test_range_on_each_list(client):
         client.post(path, json=VALID[path] | {"taken_at": "2020-01-01T10:00:00Z"} | body, headers=KEY)
         assert client.get(f"{path}?from=2020-01-02T00:00:00Z", headers=KEY).json() == []
         assert len(client.get(f"{path}?from=2019-12-31T00:00:00Z", headers=KEY).json()) == 1
+
+
+def test_date_only_to_covers_whole_day(client):
+    _glucose_at(client, "2020-01-05T23:30:00Z", 100)
+    _glucose_at(client, "2020-01-06T00:00:00Z", 200)
+    assert _values(client, "to=2020-01-05") == [100]
+    assert _values(client, "from=2020-01-05T00:00:00Z&to=2020-01-05") == [100]
+    assert _values(client, "to=2020-01-05T23:30:00Z") == [100]
