@@ -124,6 +124,7 @@ def test_future_time_limit_for_naive_time(client, minutes, status):
         ("2020-01-01T12:00:00+01:00", "2020-01-01T11:00:00+00:00"),
         ("2020-01-01T12:00:00", "2020-01-01T11:00:00+00:00"),  # winter: +01:00
         ("2020-07-01T12:00:00", "2020-07-01T10:00:00+00:00"),  # summer: +02:00
+        ("2020-10-25T02:30:00", "2020-10-25T00:30:00+00:00"),  # repeated hour: first (summer) reading
     ],
 )
 def test_stored_as_utc(client, sent, stored):
