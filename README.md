@@ -19,7 +19,18 @@ t1d-app/
 
 ## API
 
-Każdy endpoint poza `/health` wymaga nagłówka `X-API-Key`. Czas (`taken_at`) w ISO 8601 ze strefą, zapisywany w UTC.
+Każdy endpoint poza `/health` wymaga nagłówka `X-API-Key`.
+
+**Strefa czasu.** Wszystkie czasy są w strefie `Europe/Warsaw` (CET +01:00 zimą, CEST +02:00 latem):
+
+- `taken_at` z podaną strefą (np. `2026-07-01T10:00:00Z`) – użyta jest ta strefa,
+- `taken_at` bez strefy (np. `2026-07-01T12:00:00`) – traktowany jako czas warszawski,
+- czas pominięty przez zmianę na letnią (np. `2026-03-29T02:30:00`) – 422, nie jest przesuwany,
+- w zmianę na zimową czas z dwóch wystąpień (np. `2026-10-25T02:30:00`) jest traktowany jako wcześniejszy (czas letni).
+
+**Zapis.** Baza przechowuje wyłącznie UTC w formacie ISO 8601 z `+00:00`, np. `2026-07-01T10:00:00+00:00`. Dzięki temu porównania tekstowe są poprawne także przy zmianie czasu.
+
+**Odpowiedź.** `taken_at` jest zwracany w czasie warszawskim z przesunięciem, np. `2026-07-01T12:00:00+02:00`.
 
 | Endpoint | Pola `POST` |
 |---|---|
@@ -33,12 +44,14 @@ Błędne dane dają 422 i nic nie zapisują. Liczby muszą być liczbami JSON (n
 
 Filtr zakresu dat (wszystkie trzy listy, `/glucose`, `/insulin`, `/meals`):
 
-- `from` – od (włącznie), `to` – do (włącznie), porównywane po `taken_at` jako chwile w czasie, niezależnie od strefy zapytania,
-- oba wymagają strefy czasowej, np. `2026-01-01T00:00:00Z` lub `2026-01-01T01:00:00+01:00`; bez strefy albo z błędną datą – 422,
+- `from` – od (włącznie), `to` – do (włącznie), porównywane po `taken_at` jako chwile w czasie,
+- czas z podaną strefą jest używany jak podany; czas bez strefy jest czasem warszawskim (jak przy zapisie),
+- sama data (`YYYY-MM-DD`) oznacza cały dzień warszawski: `from` od 00:00, `to` do 23:59:59.999999 (np. wpis o 23:30 czasu polskiego w dniu `to` jest w wynikach),
+- błędna data lub czas pominięty przez zmianę czasu – 422,
 - `from` nie może być późniejsze niż `to` – 422,
 - `limit` działa już po filtrze: zwraca najnowsze pasujące wpisy.
 
-Przykład: `GET /glucose?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z&limit=50`
+Przykłady: `GET /glucose?from=2026-01-01&to=2026-01-02&limit=50` (dwa pełne dni warszawskie), `GET /glucose?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z`.
 
 Dane w testach są syntetyczne; prawdziwych danych zdrowotnych nie wolno dodawać do repozytorium.
 

@@ -1,14 +1,23 @@
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 # Allowance for a client clock running ahead of the server.
 CLOCK_SKEW = timedelta(minutes=5)
+# Naive times from clients are wall-clock time in this zone.
+LOCAL = ZoneInfo("Europe/Warsaw")
 
 
 def normalize_utc(t: datetime) -> datetime:
     try:
+        if t.tzinfo is None:
+            local = t.replace(tzinfo=LOCAL)
+            # A wall-clock time skipped by the DST change does not exist: reject it, don't shift it.
+            if local.astimezone(timezone.utc).astimezone(LOCAL).replace(tzinfo=None) != t:
+                raise ValueError("local time does not exist")
+            t = local
         return t.astimezone(timezone.utc)
     except OverflowError:
         raise ValueError("time out of range")
@@ -22,9 +31,7 @@ def to_utc(t: datetime) -> datetime:
 
 
 # Stored as UTC ISO 8601 text, so that text order equals time order.
-UtcTime = Annotated[AwareDatetime, AfterValidator(to_utc)]
-# Filter bounds may lie in the future, so only the conversion applies.
-UtcBound = Annotated[AwareDatetime, AfterValidator(normalize_utc)]
+UtcTime = Annotated[datetime, AfterValidator(to_utc)]
 
 
 class Entry(BaseModel):
