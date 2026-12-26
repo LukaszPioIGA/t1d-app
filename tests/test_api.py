@@ -122,3 +122,71 @@ def test_refuses_to_start_without_key(monkeypatch):
     monkeypatch.delenv("API_KEY", raising=False)
     with pytest.raises(RuntimeError), TestClient(app):
         pass
+
+
+def _glucose_at(client, taken_at, value):
+    assert client.post("/glucose", json={"taken_at": taken_at, "mg_dl": value}, headers=KEY).status_code == 201
+
+
+@pytest.fixture
+def three_readings(client):
+    # Mixed offsets on purpose: the filter works on UTC instants, not on text.
+    _glucose_at(client, "2020-01-01T10:00:00+00:00", 100)
+    _glucose_at(client, "2020-01-01T12:00:00+01:00", 200)  # 11:00 UTC
+    _glucose_at(client, "2020-01-01T13:00:00+00:00", 300)
+    return client
+
+
+def _values(client, query):
+    return [r["mg_dl"] for r in client.get(f"/glucose?{query}", headers=KEY).json()]
+
+
+def test_from_is_inclusive(three_readings):
+    assert _values(three_readings, "from=2020-01-01T11:00:00Z") == [300, 200]
+
+
+def test_to_is_inclusive(three_readings):
+    assert _values(three_readings, "to=2020-01-01T11:00:00%2B00:00") == [200, 100]
+
+
+def test_from_and_to_together(three_readings):
+    assert _values(three_readings, "from=2020-01-01T10:30:00Z&to=2020-01-01T12:00:00Z") == [200]
+
+
+def test_range_applies_before_limit(three_readings):
+    assert _values(three_readings, "from=2020-01-01T10:30:00Z&limit=1") == [300]
+
+
+def test_from_equal_to_is_allowed(three_readings):
+    assert _values(three_readings, "from=2020-01-01T11:00:00Z&to=2020-01-01T11:00:00Z") == [200]
+
+
+def test_range_compares_instants_not_text(client):
+    _glucose_at(client, "2020-01-01T11:00:00.500000+00:00", 100)
+    _glucose_at(client, "2020-01-01T11:00:00+00:00", 200)
+    assert _values(client, "to=2020-01-01T11:00:00Z") == [200]
+    assert _values(client, "from=2020-01-01T11:00:00Z") == [100, 200]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from=2020-01-01T13:00:00Z&to=2020-01-01T10:00:00Z",  # from after to
+        "from=2020-01-01T11:00:00",  # no timezone
+        "to=2020-01-01T11:00:00",
+        "from=not-a-date",
+        "from=0001-01-01T00:00:00%2B01:00",  # out of range once converted to UTC
+    ],
+)
+def test_bad_range_is_422(three_readings, query):
+    assert three_readings.get(f"/glucose?{query}", headers=KEY).status_code == 422
+
+
+def test_range_on_each_list(client):
+    for path, body in [
+        ("/insulin", {"units": 1, "kind": "basal"}),
+        ("/meals", {"description": "synthetic", "carbs_g": 10}),
+    ]:
+        client.post(path, json=VALID[path] | {"taken_at": "2020-01-01T10:00:00Z"} | body, headers=KEY)
+        assert client.get(f"{path}?from=2020-01-02T00:00:00Z", headers=KEY).json() == []
+        assert len(client.get(f"{path}?from=2019-12-31T00:00:00Z", headers=KEY).json()) == 1

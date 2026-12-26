@@ -44,8 +44,18 @@ def insert(table: str, row: dict) -> dict:
     return {"id": cur.lastrowid, **row}
 
 
-def latest(table: str, limit: int) -> list[dict]:
+def latest(table: str, limit: int, start: str | None = None, end: str | None = None) -> list[dict]:
+    conditions, args = [], []
+    if start is not None:
+        conditions.append("taken_at >= ?")
+        args.append(start)
+    if end is not None:
+        conditions.append("taken_at <= ?")
+        args.append(end)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     with closing(sqlite3.connect(db_path())) as con:
         con.row_factory = sqlite3.Row
-        rows = con.execute(f"SELECT * FROM {table} ORDER BY taken_at DESC, id DESC LIMIT ?", (limit,))
+        rows = con.execute(
+            f"SELECT * FROM {table} {where} ORDER BY taken_at DESC, id DESC LIMIT ?", (*args, limit)
+        )
         return [dict(r) for r in rows]

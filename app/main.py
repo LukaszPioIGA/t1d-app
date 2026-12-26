@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from app import db
-from app.models import Entry, Glucose, Insulin, Meal
+from app.models import Entry, Glucose, Insulin, Meal, UtcBound
 
 api_key_header = APIKeyHeader(name="X-API-Key")
 
@@ -31,6 +31,9 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="t1d-app", lifespan=lifespan)
 api = APIRouter(dependencies=[Depends(require_key)])
 Limit = Annotated[int, Query(ge=1, le=1000)]
+# Inclusive bounds on taken_at; "from" and "to" are Python keywords, hence the aliases.
+Start = Annotated[UtcBound | None, Query(alias="from")]
+End = Annotated[UtcBound | None, Query(alias="to")]
 
 
 # The default handler echoes the input back: NaN then crashes the response with a 500.
@@ -44,6 +47,15 @@ def save(table: str, entry: Entry) -> dict:
     return db.insert(table, entry.model_dump() | {"taken_at": entry.taken_at.isoformat()})
 
 
+def read(table: str, limit: int, start: UtcBound | None, end: UtcBound | None) -> list[dict]:
+    if start and end and start > end:
+        raise HTTPException(422, "from must not be later than to")
+    # Same isoformat() as save(), so text comparison matches time comparison.
+    lo = start.isoformat() if start else None
+    hi = end.isoformat() if end else None
+    return db.latest(table, limit, lo, hi)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -55,8 +67,8 @@ def add_glucose(entry: Glucose) -> dict:
 
 
 @api.get("/glucose")
-def list_glucose(limit: Limit = 100) -> list[dict]:
-    return db.latest("glucose", limit)
+def list_glucose(limit: Limit = 100, start: Start = None, end: End = None) -> list[dict]:
+    return read("glucose", limit, start, end)
 
 
 @api.post("/insulin", status_code=201)
@@ -65,8 +77,8 @@ def add_insulin(entry: Insulin) -> dict:
 
 
 @api.get("/insulin")
-def list_insulin(limit: Limit = 100) -> list[dict]:
-    return db.latest("insulin", limit)
+def list_insulin(limit: Limit = 100, start: Start = None, end: End = None) -> list[dict]:
+    return read("insulin", limit, start, end)
 
 
 @api.post("/meals", status_code=201)
@@ -75,8 +87,8 @@ def add_meal(entry: Meal) -> dict:
 
 
 @api.get("/meals")
-def list_meals(limit: Limit = 100) -> list[dict]:
-    return db.latest("meals", limit)
+def list_meals(limit: Limit = 100, start: Start = None, end: End = None) -> list[dict]:
+    return read("meals", limit, start, end)
 
 
 app.include_router(api)
