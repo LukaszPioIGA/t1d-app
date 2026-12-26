@@ -36,7 +36,16 @@ def init() -> None:
 
 
 # `table` and column names come only from our code, never from the request.
+TABLES = frozenset({"glucose", "insulin", "meals"})
+
+
+def check_table(table: str) -> None:
+    if table not in TABLES:
+        raise ValueError(f"unknown table: {table!r}")
+
+
 def insert(table: str, row: dict) -> dict:
+    check_table(table)
     columns = ", ".join(row)
     marks = ", ".join("?" * len(row))
     with closing(sqlite3.connect(db_path())) as con, con:
@@ -45,6 +54,7 @@ def insert(table: str, row: dict) -> dict:
 
 
 def latest(table: str, limit: int, start: str | None = None, end: str | None = None) -> list[dict]:
+    check_table(table)
     conditions, args = [], []
     if start is not None:
         conditions.append("taken_at >= ?")
